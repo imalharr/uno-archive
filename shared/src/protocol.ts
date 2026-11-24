@@ -95,6 +95,7 @@ export const ActiveColorSchema = z.enum([...LIGHT_COLORS, ...DARK_COLORS] as [
 ]);
 
 export const StackingModeSchema = z.enum(['off', 'equalOrHigher', 'any']);
+export const BotDifficultySchema = z.enum(['easy', 'normal', 'hard']);
 
 export const SettingsSchema = z
   .object({
@@ -109,6 +110,8 @@ export const SettingsSchema = z
     forcePlayDrawn: z.boolean(),
     challengeEnabled: z.boolean(),
     mercyLimit: z.number().int().min(10).max(50),
+    botDifficulty: BotDifficultySchema,
+    botReactions: z.boolean(),
   })
   .strict();
 
@@ -295,6 +298,10 @@ export interface PlayerNotice {
   playerId: string;
   playerName: string;
   timestamp: number;
+  afkSummary?: {
+    cardsPlayed: number;
+    cardsDrawn: number;
+  };
 }
 
 export interface RoomStatePayload {

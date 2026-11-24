@@ -314,4 +314,32 @@ describe('UnoServer Socket.IO integration tests', () => {
     ]);
     expect(Number(a1.ok) + Number(a2.ok)).toBe(1);
   });
+
+  it('completes a full match with 1 AFK human + 3 bots in all three modes without stalls', async () => {
+    const { url } = await startTestServer();
+    for (const mode of MODES) {
+      const host = await connectClient(url);
+      const cRes = await emitAck<{ ok: true; code: string }>(host, 'createRoom', {
+        playerName: 'AfkHost',
+        mode,
+        maxSeats: 4,
+      });
+      expect(cRes.ok).toBe(true);
+      await emitAck(host, 'setBots', { count: 3 });
+      await emitAck(host, 'updateSettings', {
+        settings: { targetScore: 0, botDifficulty: 'hard' },
+      });
+      await emitAck(host, 'setAfk', { afk: true });
+
+      const matchDone = new Promise<MatchOverPayload>((resolve) => {
+        host.once('matchOver', resolve);
+      });
+      const startRes = await emitAck<{ ok: boolean }>(host, 'startGame', {});
+      expect(startRes.ok).toBe(true);
+
+      const over = await matchDone;
+      expect(over.winnerId).toBeTruthy();
+      host.disconnect();
+    }
+  }, 25_000);
 });

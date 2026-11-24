@@ -7,3 +7,4 @@ export * from './rules.js';
 export * from './scoring.js';
 export * from './engine.js';
 export * from './protocol.js';
+export * from './bots/index.js';

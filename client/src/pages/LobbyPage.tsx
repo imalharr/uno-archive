@@ -166,7 +166,11 @@ export function LobbyPage({ room }: { room: RoomStatePayload }) {
               >
                 <span>{seat.name}</span>
                 {seat.isHost && <span style={{ color: 'var(--accent-candle)' }}>Host</span>}
-                {seat.isBot && <span style={{ color: 'var(--text-muted)' }}>Bot</span>}
+                {seat.isBot && (
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    Bot ({room.settings.botDifficulty})
+                  </span>
+                )}
                 {!seat.connected && !seat.isBot && <span style={{ color: '#d9776c' }}>Offline</span>}
                 {isHost && !seat.isHost && !seat.isBot && (
                   <button
@@ -393,6 +397,40 @@ export function LobbyPage({ room }: { room: RoomStatePayload }) {
                 disabled={!isHost}
                 checked={room.settings.challengeEnabled}
                 onChange={(e) => patchSetting('challengeEnabled', e.target.checked)}
+              />
+            </label>
+
+            <label style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', alignItems: 'center' }}>
+              <span>
+                Bot difficulty{' '}
+                <em style={{ color: 'var(--text-muted)', fontSize: '0.76rem' }}>
+                  ({room.settings.botDifficulty === 'easy'
+                    ? 'casual & forgetful'
+                    : room.settings.botDifficulty === 'hard'
+                      ? 'tracks colours & challenges'
+                      : 'solid all-round play'})
+                </em>
+              </span>
+              <select
+                disabled={!isHost}
+                value={room.settings.botDifficulty}
+                onChange={(e) => patchSetting('botDifficulty', e.target.value as Settings['botDifficulty'])}
+                className="field-input"
+                style={{ width: '110px', padding: '4px 6px' }}
+              >
+                <option value="easy">Easy</option>
+                <option value="normal">Normal</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+
+            <label style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+              <span>Bot reactions (throttled glyphs)</span>
+              <input
+                type="checkbox"
+                disabled={!isHost}
+                checked={room.settings.botReactions}
+                onChange={(e) => patchSetting('botReactions', e.target.checked)}
               />
             </label>
 

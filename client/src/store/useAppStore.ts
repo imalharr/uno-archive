@@ -365,7 +365,19 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     });
 
     socket.on('playerNotice', (notice) => {
-      set((s) => ({ notices: [...s.notices.slice(-24), notice] }));
+      set((s) => {
+        const isMyAfkReturn =
+          notice.kind === 'afkOff' &&
+          notice.playerId === s.session?.playerId &&
+          notice.afkSummary;
+        const welcomeMsg = isMyAfkReturn
+          ? `Welcome back — autopilot played ${notice.afkSummary!.cardsPlayed} card${notice.afkSummary!.cardsPlayed === 1 ? '' : 's'} and drew ${notice.afkSummary!.cardsDrawn} while you were away.`
+          : s.toastMessage;
+        return {
+          notices: [...s.notices.slice(-24), notice],
+          toastMessage: welcomeMsg,
+        };
+      });
     });
 
     socket.on('roundOver', (payload) => {

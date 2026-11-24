@@ -5,9 +5,14 @@ import {
   AckOk,
   AckResponse,
   applyAction,
-  autoPlayChoice,
+  BotMemory,
+  buildBotObservation,
   ChatMessage,
+  chooseAfkAction,
+  chooseBotAction,
   ClientActionIntent,
+  computeBotDelayMs,
+  createBotMemory,
   createGame,
   ErrorCode,
   EventsPayload,
@@ -29,6 +34,7 @@ import {
   Settings,
   startNextRound,
   toEngineAction,
+  updateBotMemory,
   viewFor,
 } from '@uno-archive/shared';
 import { BOT_NAMES } from './botNames.js';
@@ -84,6 +90,11 @@ interface SeatRecord {
   consecutiveTimeouts: number;
   lastChatAt: number;
   lastReactionAt: number;
+  botMemory: BotMemory;
+  botRng: number;
+  lastBotReactionAt: number;
+  afkCardsPlayed: number;
+  afkCardsDrawn: number;
 }
 
 function fail(code: ErrorCode, message: string): AckError {
@@ -160,7 +171,7 @@ export class Room {
   private readonly timing: RoomTimingOptions;
   private readonly broadcaster: RoomBroadcaster;
   private readonly onDestroy: (code: string) => void;
-  private botDecision: BotDecisionFn;
+  private botDecision: BotDecisionFn | null;
 
   constructor(opts: {
     code: string;
@@ -182,7 +193,7 @@ export class Room {
     this.onDestroy = opts.onDestroy;
     this.timers = opts.timers ?? new TimerService();
     this.timing = { ...DEFAULT_TIMING, ...opts.timing };
-    this.botDecision = opts.botDecision ?? autoPlayChoice;
+    this.botDecision = opts.botDecision ?? null;
   }
 
   setBotDecision(fn: BotDecisionFn): void {
@@ -244,12 +255,18 @@ export class Room {
     }
   }
 
-  private broadcastNotice(kind: PlayerNoticeKind, playerId: string, playerName: string): void {
+  private broadcastNotice(
+    kind: PlayerNoticeKind,
+    playerId: string,
+    playerName: string,
+    afkSummary?: { cardsPlayed: number; cardsDrawn: number },
+  ): void {
     const notice: PlayerNotice = {
       kind,
       playerId,
       playerName,
       timestamp: this.timers.now(),
+      ...(afkSummary ? { afkSummary } : {}),
     };
     for (const s of this.seats) {
       if (!s.isBot && s.connected && s.socketId) {
@@ -342,6 +359,11 @@ export class Room {
       consecutiveTimeouts: 0,
       lastChatAt: 0,
       lastReactionAt: 0,
+      botMemory: createBotMemory(),
+      botRng: crypto.randomInt(1, 0x7fffffff),
+      lastBotReactionAt: 0,
+      afkCardsPlayed: 0,
+      afkCardsDrawn: 0,
     };
 
     this.seats.push(seat);
@@ -562,6 +584,11 @@ export class Room {
         consecutiveTimeouts: 0,
         lastChatAt: 0,
         lastReactionAt: 0,
+        botMemory: createBotMemory(),
+        botRng: crypto.randomInt(1, 0x7fffffff),
+        lastBotReactionAt: 0,
+        afkCardsPlayed: 0,
+        afkCardsDrawn: 0,
       });
     }
 
@@ -672,7 +699,13 @@ export class Room {
     seat.consecutiveTimeouts = 0;
     if (seat.afk) {
       seat.afk = false;
-      this.broadcastNotice('afkOff', seat.id, seat.name);
+      const summary =
+        seat.afkCardsPlayed > 0 || seat.afkCardsDrawn > 0
+          ? { cardsPlayed: seat.afkCardsPlayed, cardsDrawn: seat.afkCardsDrawn }
+          : undefined;
+      seat.afkCardsPlayed = 0;
+      seat.afkCardsDrawn = 0;
+      this.broadcastNotice('afkOff', seat.id, seat.name, summary);
       this.broadcastRoomState();
     }
 
@@ -693,6 +726,16 @@ export class Room {
     this.seq++;
     this.timers.clear('turn');
     this.turnDeadline = null;
+
+    // Update every bot's memory from the public events stream
+    if (res.events.length > 0) {
+      for (const s of this.seats) {
+        s.botMemory = updateBotMemory(s.botMemory, res.events, {
+          currentColor: this.gameState.currentColor,
+        });
+      }
+      this.maybeTriggerBotReaction(res.events);
+    }
 
     if (this.gameState.phase === 'roundOver') {
       this.handleRoundOver();
@@ -718,8 +761,17 @@ export class Room {
     if (!seat) return;
 
     if (seat.isBot) {
-      const span = Math.max(0, this.timing.botMaxDelayMs - this.timing.botMinDelayMs);
-      const delay = this.timing.botMinDelayMs + (span > 0 ? crypto.randomInt(0, span + 1) : 0);
+      let delay: number;
+      if (this.timing.botMaxDelayMs <= 200) {
+        // Fast test/sim timing override
+        const span = Math.max(0, this.timing.botMaxDelayMs - this.timing.botMinDelayMs);
+        delay = this.timing.botMinDelayMs + (span > 0 ? crypto.randomInt(0, span + 1) : 0);
+      } else {
+        const obs = buildBotObservation(viewFor(this.gameState, seat.id));
+        const d = computeBotDelayMs(obs, this.settings.botDifficulty, seat.botRng);
+        seat.botRng = d.rngState;
+        delay = d.delayMs;
+      }
       this.timers.set('turn', delay, () => {
         this.queue = this.queue.then(() => {
           this.runAutoPlayFor(actorId, false);
@@ -761,12 +813,62 @@ export class Room {
       }
     }
 
-    const choice = seat?.isBot
-      ? this.botDecision(this.gameState, actorId)
-      : autoPlayChoice(this.gameState, actorId);
+    let choice: Action | null = null;
+    if (seat?.isBot) {
+      if (this.botDecision) {
+        choice = this.botDecision(this.gameState, actorId);
+      } else {
+        const obs = buildBotObservation(viewFor(this.gameState, actorId));
+        const dec = chooseBotAction(obs, seat.botMemory, this.settings.botDifficulty, seat.botRng);
+        seat.botMemory = dec.memory;
+        seat.botRng = dec.rngState;
+        choice = dec.action;
+      }
+    } else if (seat) {
+      const obs = buildBotObservation(viewFor(this.gameState, actorId));
+      const dec = chooseAfkAction(obs, seat.botMemory, seat.botRng);
+      seat.botMemory = dec.memory;
+      seat.botRng = dec.rngState;
+      choice = dec.action;
+      if (choice?.type === 'playCard' || choice?.type === 'jumpIn') {
+        seat.afkCardsPlayed++;
+      } else if (choice?.type === 'drawCard') {
+        seat.afkCardsDrawn++;
+      }
+    }
 
     if (choice) {
       this.applyEngineAction(choice);
+    }
+  }
+
+  private maybeTriggerBotReaction(events: GameEvent[]): void {
+    if (!this.settings.botReactions) return;
+    const now = this.timers.now();
+    let reactionId: ReactionId | null = null;
+    for (const ev of events) {
+      if (ev.type === 'matchOver') reactionId = 'gg';
+      else if (ev.type === 'cardsDrawn' && ev.count >= 4) reactionId = 'skull';
+      else if (ev.type === 'unoCalled') reactionId = 'eyes';
+    }
+    if (!reactionId) return;
+
+    const eligible = this.seats.find(
+      (s) => s.isBot && now - s.lastBotReactionAt >= 20_000,
+    );
+    if (!eligible) return;
+
+    eligible.lastBotReactionAt = now;
+    const payload: ReactionBroadcast = {
+      playerId: eligible.id,
+      playerName: eligible.name,
+      reactionId,
+      timestamp: now,
+    };
+    for (const s of this.seats) {
+      if (!s.isBot && s.connected && s.socketId) {
+        this.broadcaster.sendReaction(s.socketId, payload);
+      }
     }
   }
 
@@ -869,8 +971,14 @@ export class Room {
     const seat = this.getSeatBySocket(socketId);
     if (!seat) return fail('NOT_IN_ROOM', 'You are not in this room');
     seat.afk = afk;
+    let summary: { cardsPlayed: number; cardsDrawn: number } | undefined;
     if (!afk) {
       seat.consecutiveTimeouts = 0;
+      if (seat.afkCardsPlayed > 0 || seat.afkCardsDrawn > 0) {
+        summary = { cardsPlayed: seat.afkCardsPlayed, cardsDrawn: seat.afkCardsDrawn };
+      }
+      seat.afkCardsPlayed = 0;
+      seat.afkCardsDrawn = 0;
     }
     if (this.gameState) {
       this.gameState = {
@@ -882,7 +990,7 @@ export class Room {
       this.seq++;
       this.broadcastGameStateAndEvents([]);
     }
-    this.broadcastNotice(afk ? 'afkOn' : 'afkOff', seat.id, seat.name);
+    this.broadcastNotice(afk ? 'afkOn' : 'afkOff', seat.id, seat.name, summary);
     this.broadcastRoomState();
 
     if (this.gameState && getActiveActorId(this.gameState) === seat.id) {

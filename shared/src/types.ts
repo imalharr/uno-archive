@@ -39,6 +39,7 @@ export interface Card {
 }
 
 export type StackingMode = 'off' | 'equalOrHigher' | 'any';
+export type BotDifficulty = 'easy' | 'normal' | 'hard';
 
 export interface Settings {
   startingHand: number;
@@ -52,6 +53,8 @@ export interface Settings {
   forcePlayDrawn: boolean;
   challengeEnabled: boolean;
   mercyLimit: number;
+  botDifficulty: BotDifficulty;
+  botReactions: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -66,6 +69,8 @@ export const DEFAULT_SETTINGS: Settings = {
   forcePlayDrawn: false,
   challengeEnabled: true,
   mercyLimit: 25,
+  botDifficulty: 'normal',
+  botReactions: true,
 };
 
 export interface PlayerConfig {

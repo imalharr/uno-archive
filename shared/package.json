@@ -13,8 +13,10 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "vitest run",
+    "test": "vitest run --exclude tests/bots.strength.test.ts",
+    "test:strength": "vitest run tests/bots.strength.test.ts",
     "test:watch": "vitest",
+    "bots:arena": "tsx src/bots/arena.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
