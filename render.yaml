@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: uno-archive-server
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build -w shared && npm run build -w server
+    startCommand: npm run start -w server
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: MAX_ROOMS
+        value: "200"
+      - key: CLIENT_ORIGIN
+        sync: false
