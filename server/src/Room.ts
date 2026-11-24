@@ -872,6 +872,16 @@ export class Room {
     if (!afk) {
       seat.consecutiveTimeouts = 0;
     }
+    if (this.gameState) {
+      this.gameState = {
+        ...this.gameState,
+        players: this.gameState.players.map((p) =>
+          p.id === seat.id ? { ...p, afk } : p,
+        ),
+      };
+      this.seq++;
+      this.broadcastGameStateAndEvents([]);
+    }
     this.broadcastNotice(afk ? 'afkOn' : 'afkOff', seat.id, seat.name);
     this.broadcastRoomState();
 

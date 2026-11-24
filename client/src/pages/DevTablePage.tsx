@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  AckResponse,
   createGame,
   GameState,
   Mode,
@@ -40,9 +41,16 @@ export function DevTablePage() {
   const [hasBot, setHasBot] = useState(true);
   const [hasAfk, setHasAfk] = useState(false);
   const [hasDisconnected, setHasDisconnected] = useState(false);
-  const [hasEliminated, setHasEliminated] = useState(false);
+  const [hasEliminated, setHasEliminated] = useState(params.get('eliminated') === '1');
   const [reversed, setReversed] = useState(params.get('reverse') === '1');
-  const [phaseOverride, setPhaseOverride] = useState<Phase>('play');
+  const phaseParam = (params.get('phase') ?? 'play') as Phase;
+  const [phaseOverride, setPhaseOverride] = useState<Phase>(
+    ['play', 'chooseColor', 'challengeWindow', 'chooseSwapTarget', 'roundOver', 'matchOver'].includes(phaseParam)
+      ? phaseParam
+      : 'play',
+  );
+  const [chatOpen, setChatOpen] = useState(params.get('chat') === '1');
+  const showReaction = params.get('reaction') === '1';
   const [colorBlind, setColorBlind] = useState(false);
   const [panelOpen, setPanelOpen] = useState(params.get('panel') !== '0');
 
@@ -105,8 +113,8 @@ export function DevTablePage() {
         pendingChallenge:
           phaseOverride === 'challengeWindow'
             ? {
-                offenderId: 'p1',
-                challengerId: 'p2',
+                offenderId: 'p2',
+                challengerId: 'p1',
                 cardKind: 'wildDraw',
                 chosenColor: state.currentColor,
                 previousColor: state.currentColor,
@@ -149,6 +157,27 @@ export function DevTablePage() {
         view={view}
         turnDeadline={Date.now() + 32_000}
         clockOffsetMs={0}
+        chatOpen={chatOpen}
+        chatMessages={[
+          { id: 'm1', playerId: 'p2', playerName: 'Archivist', text: 'Good luck at the table.', timestamp: Date.now() - 5000 },
+          { id: 'm2', playerId: 'p1', playerName: 'Malhar', text: 'No mercy tonight!', timestamp: Date.now() - 2000 },
+        ]}
+        activeReactions={
+          showReaction
+            ? {
+                p2: {
+                  playerId: 'p2',
+                  playerName: 'Archivist',
+                  reactionId: 'fire',
+                  timestamp: Date.now(),
+                  expiresAt: Date.now() + 10_000,
+                },
+              }
+            : {}
+        }
+        onSetChatOpen={setChatOpen}
+        onSendChat={async () => ({ ok: true }) as AckResponse}
+        onSendReaction={async () => ({ ok: true }) as AckResponse}
         colorBlindMode={colorBlind}
         onToggleColorBlind={() => setColorBlind((v) => !v)}
         forcedViewport={forcedViewport}

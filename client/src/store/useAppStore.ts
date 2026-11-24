@@ -1,15 +1,21 @@
 import { create } from 'zustand';
 import {
   AckResponse,
+  ChatMessage,
+  ClientActionIntent,
   GameEvent,
   GameStatePayload,
   MatchOverPayload,
   Mode,
   PlayerNotice,
+  ReactionBroadcast,
+  ReactionId,
   RoomStatePayload,
   RoundOverPayload,
   Settings,
 } from '@uno-archive/shared';
+import { AnimationSpeed } from '../services/animationQueue';
+import { audioEngine } from '../services/audio';
 import {
   AppSocket,
   createAppSocket,
@@ -24,9 +30,25 @@ export interface StoredSession {
   name: string;
 }
 
+export interface ClientPrefs {
+  colorBlindMode: boolean;
+  soundVolume: number;
+  soundMuted: boolean;
+  ambientSound: boolean;
+  animationSpeed: AnimationSpeed;
+}
+
 const SESSION_KEY = 'uno_archive_session_v1';
 const LAST_NAME_KEY = 'uno_archive_last_name_v1';
-const COLORBLIND_KEY = 'uno_archive_colorblind_v1';
+const PREFS_KEY = 'uno_archive_prefs_v1';
+
+const DEFAULT_PREFS: ClientPrefs = {
+  colorBlindMode: false,
+  soundVolume: 0.4,
+  soundMuted: false,
+  ambientSound: false,
+  animationSpeed: 'normal',
+};
 
 export function loadStoredSession(): StoredSession | null {
   try {
@@ -51,7 +73,7 @@ export function saveStoredSession(session: StoredSession | null): void {
       localStorage.setItem(LAST_NAME_KEY, session.name);
     }
   } catch {
-    // Ignore storage errors in private mode
+    // Ignore storage errors
   }
 }
 
@@ -63,17 +85,19 @@ export function loadLastName(): string {
   }
 }
 
-export function loadColorBlindMode(): boolean {
+export function loadPrefs(): ClientPrefs {
   try {
-    return localStorage.getItem(COLORBLIND_KEY) === '1';
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (!raw) return { ...DEFAULT_PREFS };
+    return { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<ClientPrefs>) };
   } catch {
-    return false;
+    return { ...DEFAULT_PREFS };
   }
 }
 
-export function saveColorBlindMode(enabled: boolean): void {
+export function savePrefs(prefs: ClientPrefs): void {
   try {
-    localStorage.setItem(COLORBLIND_KEY, enabled ? '1' : '0');
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   } catch {
     // Ignore storage errors
   }
@@ -107,6 +131,10 @@ export function formatErrorCode(code: string, fallback: string): string {
       return 'Your previous session expired. Join or create a room again.';
     case 'RATE_LIMITED':
       return 'Slow down a moment and try again.';
+    case 'NOT_YOUR_TURN':
+      return 'It is not your turn right now.';
+    case 'ILLEGAL_ACTION':
+      return 'That move is no longer legal.';
     default:
       return fallback;
   }
@@ -114,6 +142,10 @@ export function formatErrorCode(code: string, fallback: string): string {
 
 export type ServerWakeStatus = 'idle' | 'waking' | 'ready';
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
+
+export interface ActiveReaction extends ReactionBroadcast {
+  expiresAt: number;
+}
 
 interface AppStoreState {
   socket: AppSocket | null;
@@ -128,13 +160,30 @@ interface AppStoreState {
   roundOver: RoundOverPayload | null;
   matchOver: MatchOverPayload | null;
   notices: PlayerNotice[];
+  chatMessages: ChatMessage[];
+  chatOpen: boolean;
+  unreadChat: number;
+  activeReactions: Record<string, ActiveReaction>;
   clockOffsetMs: number;
+  actionInFlight: boolean;
   errorMessage: string | null;
+  toastMessage: string | null;
   colorBlindMode: boolean;
+  soundVolume: number;
+  soundMuted: boolean;
+  ambientSound: boolean;
+  animationSpeed: AnimationSpeed;
 
   initWakeAndSocket: () => Promise<void>;
   setColorBlindMode: (enabled: boolean) => void;
+  setSoundVolume: (vol: number) => void;
+  setSoundMuted: (muted: boolean) => void;
+  setAmbientSound: (enabled: boolean) => void;
+  setAnimationSpeed: (speed: AnimationSpeed) => void;
+  setChatOpen: (open: boolean) => void;
+  showToast: (msg: string | null) => void;
   clearError: () => void;
+
   createRoom: (opts: {
     playerName: string;
     roomName?: string;
@@ -154,6 +203,36 @@ interface AppStoreState {
   kickPlayer: (playerId: string) => Promise<AckResponse>;
   startGame: () => Promise<AckResponse>;
   setAfk: (afk: boolean) => Promise<AckResponse>;
+  sendAction: (intent: ClientActionIntent) => Promise<AckResponse>;
+  nextRound: () => Promise<AckResponse>;
+  rematch: () => Promise<AckResponse>;
+  sendChat: (text: string) => Promise<AckResponse>;
+  sendReaction: (reactionId: ReactionId) => Promise<AckResponse>;
+  requestSync: () => Promise<AckResponse>;
+}
+
+const initialPrefs = loadPrefs();
+audioEngine.configure({
+  volume: initialPrefs.soundVolume,
+  muted: initialPrefs.soundMuted,
+  ambient: initialPrefs.ambientSound,
+});
+
+function persistCurrentPrefs(get: () => AppStoreState): void {
+  const s = get();
+  const prefs: ClientPrefs = {
+    colorBlindMode: s.colorBlindMode,
+    soundVolume: s.soundVolume,
+    soundMuted: s.soundMuted,
+    ambientSound: s.ambientSound,
+    animationSpeed: s.animationSpeed,
+  };
+  savePrefs(prefs);
+  audioEngine.configure({
+    volume: prefs.soundVolume,
+    muted: prefs.soundMuted,
+    ambient: prefs.ambientSound,
+  });
 }
 
 export const useAppStore = create<AppStoreState>((set, get) => ({
@@ -169,15 +248,40 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   roundOver: null,
   matchOver: null,
   notices: [],
+  chatMessages: [],
+  chatOpen: false,
+  unreadChat: 0,
+  activeReactions: {},
   clockOffsetMs: 0,
+  actionInFlight: false,
   errorMessage: null,
-  colorBlindMode: loadColorBlindMode(),
+  toastMessage: null,
+  ...initialPrefs,
 
   setColorBlindMode: (enabled) => {
-    saveColorBlindMode(enabled);
     set({ colorBlindMode: enabled });
+    persistCurrentPrefs(get);
   },
-
+  setSoundVolume: (vol) => {
+    set({ soundVolume: vol });
+    persistCurrentPrefs(get);
+  },
+  setSoundMuted: (muted) => {
+    set({ soundMuted: muted });
+    persistCurrentPrefs(get);
+  },
+  setAmbientSound: (enabled) => {
+    set({ ambientSound: enabled });
+    persistCurrentPrefs(get);
+  },
+  setAnimationSpeed: (speed) => {
+    set({ animationSpeed: speed });
+    persistCurrentPrefs(get);
+  },
+  setChatOpen: (open) => {
+    set((s) => ({ chatOpen: open, unreadChat: open ? 0 : s.unreadChat }));
+  },
+  showToast: (msg) => set({ toastMessage: msg }),
   clearError: () => set({ errorMessage: null }),
 
   initWakeAndSocket: async () => {
@@ -202,37 +306,62 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     });
 
     socket.on('disconnect', () => {
-      set({ connectionStatus: 'reconnecting' });
+      set({ connectionStatus: 'reconnecting', actionInFlight: false });
     });
 
     socket.on('roomState', (payload) => {
       set((s) => ({
         roomState: payload,
-        ...(payload.status === 'lobby' ? { gameState: null, roundOver: null, matchOver: null, lastSeq: 0 } : {}),
-        notices: s.notices,
+        chatMessages: payload.chatHistory ? payload.chatHistory : s.chatMessages,
+        ...(payload.status === 'lobby'
+          ? { gameState: null, roundOver: null, matchOver: null, lastSeq: 0, lastEvents: [] }
+          : {}),
       }));
     });
 
     socket.on('gameState', (payload) => {
       const prevSeq = get().lastSeq;
-      if (payload.seq < prevSeq) {
-        // Ignore stale update
-        return;
-      }
+      if (payload.seq < prevSeq) return;
       const offset = computeClockOffset(payload.serverTime);
       set({
         gameState: payload,
         lastSeq: payload.seq,
         clockOffsetMs: offset,
+        ...(payload.view.phase === 'play' ? { roundOver: null, matchOver: null } : {}),
       });
       if (prevSeq > 0 && payload.seq > prevSeq + 1) {
-        // Gap detected -> request full sync
         void emitWithAck(socket, 'requestSync', {});
       }
     });
 
     socket.on('events', (payload) => {
       set({ lastEvents: payload.events });
+    });
+
+    socket.on('chatMessage', (msg) => {
+      set((s) => ({
+        chatMessages: [...s.chatMessages.slice(-49), msg],
+        unreadChat: s.chatOpen ? 0 : s.unreadChat + 1,
+      }));
+    });
+
+    socket.on('reaction', (payload) => {
+      const expiresAt = Date.now() + 2100;
+      set((s) => ({
+        activeReactions: {
+          ...s.activeReactions,
+          [payload.playerId]: { ...payload, expiresAt },
+        },
+      }));
+      window.setTimeout(() => {
+        set((s) => {
+          const current = s.activeReactions[payload.playerId];
+          if (!current || current.expiresAt > Date.now() + 50) return s;
+          const next = { ...s.activeReactions };
+          delete next[payload.playerId];
+          return { activeReactions: next };
+        });
+      }, 2200);
     });
 
     socket.on('playerNotice', (notice) => {
@@ -280,7 +409,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         name: opts.playerName,
       };
       saveStoredSession(session);
-      set({ session, errorMessage: null, notices: [] });
+      set({ session, errorMessage: null, notices: [], chatMessages: [], unreadChat: 0 });
     } else {
       set({ errorMessage: formatErrorCode(res.code, res.message) });
     }
@@ -305,7 +434,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         name: playerName,
       };
       saveStoredSession(session);
-      set({ session, errorMessage: null, notices: [] });
+      set({ session, errorMessage: null, notices: [], chatMessages: [], unreadChat: 0 });
     } else {
       set({ errorMessage: formatErrorCode(res.code, res.message) });
     }
@@ -346,6 +475,8 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       gameState: null,
       lastSeq: 0,
       notices: [],
+      chatMessages: [],
+      unreadChat: 0,
       roundOver: null,
       matchOver: null,
     });
@@ -398,5 +529,57 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     const socket = get().socket;
     if (!socket) return { ok: false, code: 'INTERNAL_ERROR', message: 'Not connected' };
     return emitWithAck(socket, 'setAfk', { afk });
+  },
+
+  sendAction: async (intent) => {
+    const socket = get().socket;
+    if (!socket) return { ok: false, code: 'INTERNAL_ERROR', message: 'Not connected' };
+    if (get().actionInFlight) {
+      return { ok: false, code: 'RATE_LIMITED', message: 'Action already in flight' };
+    }
+    set({ actionInFlight: true });
+    try {
+      const res = await emitWithAck(socket, 'action', intent);
+      if (!res.ok) {
+        audioEngine.play('illegalMove');
+        set({ toastMessage: formatErrorCode(res.code, res.message) });
+        if (res.code === 'ILLEGAL_ACTION') {
+          void emitWithAck(socket, 'requestSync', {});
+        }
+      }
+      return res;
+    } finally {
+      set({ actionInFlight: false });
+    }
+  },
+
+  nextRound: async () => {
+    const socket = get().socket;
+    if (!socket) return { ok: false, code: 'INTERNAL_ERROR', message: 'Not connected' };
+    return emitWithAck(socket, 'nextRound', {});
+  },
+
+  rematch: async () => {
+    const socket = get().socket;
+    if (!socket) return { ok: false, code: 'INTERNAL_ERROR', message: 'Not connected' };
+    return emitWithAck(socket, 'rematch', {});
+  },
+
+  sendChat: async (text) => {
+    const socket = get().socket;
+    if (!socket) return { ok: false, code: 'INTERNAL_ERROR', message: 'Not connected' };
+    return emitWithAck(socket, 'chat', { text });
+  },
+
+  sendReaction: async (reactionId) => {
+    const socket = get().socket;
+    if (!socket) return { ok: false, code: 'INTERNAL_ERROR', message: 'Not connected' };
+    return emitWithAck(socket, 'reaction', { reactionId });
+  },
+
+  requestSync: async () => {
+    const socket = get().socket;
+    if (!socket) return { ok: false, code: 'INTERNAL_ERROR', message: 'Not connected' };
+    return emitWithAck(socket, 'requestSync', {});
   },
 }));

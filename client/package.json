@@ -9,6 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "shots": "tsx scripts/shots.ts",
+    "shots:phase4": "tsx scripts/shots-phase4.ts",
+    "e2e": "tsx scripts/e2e.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

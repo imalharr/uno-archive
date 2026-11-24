@@ -5,11 +5,13 @@ import {
   Mode,
   PendingDraw,
   PlayerPublicView,
+  ReactionId,
   Side,
 } from '@uno-archive/shared';
 import { CARD_H, CARD_W, CardSvg } from './Card';
 import { CardBack } from './CardBack';
 import { getCardTilt, SceneSkin, ViewportMode } from './layout';
+import { ReactionGlyph } from './ReactionGlyphs';
 
 const ACTIVE_COLOR_HEX: Record<ActiveColor, string> = {
   red: '#d6453a',
@@ -254,6 +256,9 @@ export function Seat({
   isHost,
   countdownProgress,
   skin,
+  canCatchUno = false,
+  onCatchUno,
+  activeReactionId,
 }: {
   player: PlayerPublicView;
   x: number;
@@ -264,6 +269,9 @@ export function Seat({
   isHost: boolean;
   countdownProgress: number | null;
   skin: SceneSkin;
+  canCatchUno?: boolean;
+  onCatchUno?: (targetId: string) => void;
+  activeReactionId?: ReactionId;
 }) {
   const initials = player.name
     .split(/\s+/)
@@ -387,11 +395,34 @@ export function Seat({
 
       {/* Status badges */}
       {player.cardCount === 1 && !player.eliminated && (
-        <g transform="translate(22, -16)">
-          <rect x={-14} y={-8} width={28} height={15} rx={3} fill="#b83227" stroke="#f5e6cc" strokeWidth={0.9} />
-          <text x={0} y={3} textAnchor="middle" fontSize="8.5" fontWeight="800" fill="#fff">
-            UNO
+        <g
+          transform="translate(22, -16)"
+          style={{ cursor: canCatchUno ? 'pointer' : 'default' }}
+          onClick={() => {
+            if (canCatchUno) onCatchUno?.(player.id);
+          }}
+        >
+          <rect
+            x={canCatchUno ? -20 : -14}
+            y={-8}
+            width={canCatchUno ? 40 : 28}
+            height={15}
+            rx={3}
+            fill={canCatchUno ? '#d94436' : '#b83227'}
+            stroke="#f5e6cc"
+            strokeWidth={canCatchUno ? 1.4 : 0.9}
+          />
+          <text x={0} y={3} textAnchor="middle" fontSize="8" fontWeight="800" fill="#fff">
+            {canCatchUno ? 'CATCH!' : 'UNO'}
           </text>
+        </g>
+      )}
+      {activeReactionId && (
+        <g transform="translate(-14, -56)" className="reaction-float">
+          <rect x={0} y={0} width={28} height={24} rx={6} fill="#1f150f" stroke="#e6a84c" strokeWidth={1.2} />
+          <g transform="translate(5, 3)" style={{ color: '#f3e7d1' }}>
+            <ReactionGlyph id={activeReactionId} size={18} />
+          </g>
         </g>
       )}
       {(player.isBot || player.afk || !player.connected || player.eliminated) && (
@@ -426,6 +457,8 @@ export function CenterPiles({
   colorBlindMode,
   viewport,
   flipAnimating,
+  canDraw = false,
+  onDraw,
 }: {
   mode: Mode;
   side: Side;
@@ -436,6 +469,8 @@ export function CenterPiles({
   colorBlindMode: boolean;
   viewport: ViewportMode;
   flipAnimating: boolean;
+  canDraw?: boolean;
+  onDraw?: () => void;
 }) {
   const isPortrait = viewport === 'portrait';
   const cx = isPortrait ? 195 : 340;
@@ -445,21 +480,29 @@ export function CenterPiles({
   return (
     <g transform={`translate(${cx}, ${cy})`} className={flipAnimating ? 'flip-animating' : ''}>
       {/* Draw pile */}
-      <g transform={`translate(${-CARD_W - 14}, ${-CARD_H / 2})`}>
+      <g
+        transform={`translate(${-CARD_W - 14}, ${-CARD_H / 2})`}
+        style={{ cursor: canDraw ? 'pointer' : 'default' }}
+        onClick={() => {
+          if (canDraw) onDraw?.();
+        }}
+        role={canDraw ? 'button' : undefined}
+        aria-label={pendingDraw ? `Take ${pendingDraw.count} cards` : 'Draw a card'}
+      >
         <CardBack mode={mode} side={side} x={-3} y={3} />
         <CardBack mode={mode} side={side} x={0} y={0} />
         <rect
-          x={14}
+          x={pendingDraw ? 4 : 14}
           y={CARD_H + 6}
-          width={44}
+          width={pendingDraw ? 64 : 44}
           height={18}
           rx={4}
-          fill="rgba(18, 12, 8, 0.86)"
-          stroke="#5c422c"
-          strokeWidth={1}
+          fill={canDraw ? '#5c241c' : 'rgba(18, 12, 8, 0.86)'}
+          stroke={canDraw ? '#e6a84c' : '#5c422c'}
+          strokeWidth={1.2}
         />
         <text x={36} y={CARD_H + 18} textAnchor="middle" fontSize="10" fontWeight="700" fill="#efe3cf">
-          {drawPileCount}
+          {pendingDraw && canDraw ? `Take ${pendingDraw.count}` : drawPileCount}
         </text>
       </g>
 
