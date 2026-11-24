@@ -6,6 +6,7 @@ import {
   DARK_COLORS,
   DEFAULT_SETTINGS,
   GameState,
+  GameView,
   LIGHT_COLORS,
   Mode,
   PlayerState,
@@ -225,4 +226,83 @@ export function drawCardsFromPile(
     rngState,
     reshuffledCount,
   };
+}
+
+/**
+ * Returns the IDs of cards in `view.hand` that are currently legal to play
+ * (either on the viewer's turn, stacking, or out-of-turn jump-in).
+ */
+export function getLegalCardIdsFromView(view: GameView): number[] {
+  if (view.phase !== 'play' && view.phase !== 'challengeWindow') {
+    return [];
+  }
+
+  const isMyTurn = view.currentPlayerId === view.viewerId;
+  const top = view.topDiscard;
+  const topFace = top ? getActiveFace(top, view.currentSide) : null;
+
+  const canStackCard = (card: Card, minValue: number, sourceKind: CardFace['kind']): boolean => {
+    if (view.settings.stacking === 'off') return false;
+    const face = getActiveFace(card, view.currentSide);
+    const drawVal = getDrawValue(face);
+    if (drawVal <= 0) return false;
+    if (view.settings.stacking === 'any') return true;
+    if (view.mode === 'classic' || view.mode === 'flip') {
+      return face.kind === sourceKind && drawVal >= minValue;
+    }
+    return drawVal >= minValue;
+  };
+
+  if (view.phase === 'challengeWindow') {
+    if (view.pendingChallenge?.challengerId !== view.viewerId) return [];
+    if (view.settings.stacking === 'off') return [];
+    return view.hand
+      .filter((c) =>
+        canStackCard(c, view.pendingChallenge!.drawCount, view.pendingChallenge!.cardKind),
+      )
+      .map((c) => c.id);
+  }
+
+  if (isMyTurn) {
+    if (view.drawnPlayableCardId !== null) {
+      return [view.drawnPlayableCardId];
+    }
+    if (view.pendingDraw) {
+      return view.hand
+        .filter((c) =>
+          canStackCard(c, view.pendingDraw!.minValue, view.pendingDraw!.sourceKind),
+        )
+        .map((c) => c.id);
+    }
+    return view.hand
+      .filter((c) => {
+        const face = getActiveFace(c, view.currentSide);
+        if (face.color === 'wild' || face.color === view.currentColor) return true;
+        if (!topFace) return true;
+        if (face.kind === 'number' && topFace.kind === 'number') {
+          return face.value === topFace.value;
+        }
+        if (face.kind !== 'number' && face.kind === topFace.kind) {
+          return face.kind !== 'draw' || face.value === topFace.value;
+        }
+        return false;
+      })
+      .map((c) => c.id);
+  }
+
+  // Out-of-turn jump-in
+  if (view.settings.jumpIn && view.pendingDraw === null && topFace && topFace.color !== 'wild') {
+    return view.hand
+      .filter((c) => {
+        const face = getActiveFace(c, view.currentSide);
+        return (
+          face.color === topFace.color &&
+          face.kind === topFace.kind &&
+          face.value === topFace.value
+        );
+      })
+      .map((c) => c.id);
+  }
+
+  return [];
 }

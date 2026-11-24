@@ -1,0 +1,259 @@
+:root {
+  --font-serif: 'Cinzel', Georgia, serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+
+  --bg-void: #0e0a07;
+  --bg-panel: rgba(24, 17, 12, 0.9);
+  --bg-panel-solid: #1a120c;
+  --border-wood: #4a3524;
+  --border-gold: #b88c4a;
+  --text-parchment: #efe3cf;
+  --text-muted: #b6a288;
+  --accent-candle: #e6a84c;
+  --accent-crimson: #b3382c;
+  --accent-danger: #d94436;
+  --shadow-deep: 0 14px 40px rgba(0, 0, 0, 0.65);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100dvh;
+  background-color: var(--bg-void);
+  color: var(--text-parchment);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+h1,
+h2,
+h3,
+.font-serif {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+.library-page {
+  position: relative;
+  min-height: 100dvh;
+  width: 100%;
+  background:
+    radial-gradient(ellipse at center, rgba(24, 15, 9, 0.45) 0%, rgba(10, 7, 5, 0.92) 85%),
+    url('/assets/backdrop-library.webp') center / cover no-repeat fixed;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 16px;
+}
+
+.parchment-panel {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-wood);
+  box-shadow: var(--shadow-deep), inset 0 1px 0 rgba(230, 168, 76, 0.14);
+  border-radius: 6px;
+  padding: 22px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 4px;
+  border: 1px solid var(--border-wood);
+  background: #281b12;
+  color: var(--text-parchment);
+  font-size: 0.92rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: #362519;
+  border-color: var(--border-gold);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: #6c271f;
+  border-color: #a64639;
+  color: #f9efe1;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #843127;
+  border-color: var(--accent-candle);
+}
+
+.btn-small {
+  padding: 6px 10px;
+  font-size: 0.82rem;
+}
+
+.field-label {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  margin-bottom: 5px;
+}
+
+.field-input {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 4px;
+  border: 1px solid var(--border-wood);
+  background: #120c08;
+  color: var(--text-parchment);
+  font-size: 0.95rem;
+}
+
+.field-input:focus {
+  outline: 2px solid var(--accent-candle);
+  outline-offset: 1px;
+}
+
+.error-banner {
+  background: rgba(179, 56, 44, 0.2);
+  border: 1px solid #a83c32;
+  color: #ffd7d2;
+  padding: 10px 12px;
+  border-radius: 4px;
+  font-size: 0.88rem;
+}
+
+/* Candle flicker */
+@keyframes candleFlicker {
+  0%,
+  100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.04, 0.97);
+  }
+  70% {
+    opacity: 0.84;
+    transform: scale(0.96, 1.03);
+  }
+}
+
+.candle-flame {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: candleFlicker 2.8s ease-in-out infinite;
+}
+
+.candle-glow {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: candleFlicker 3.4s ease-in-out infinite;
+}
+
+/* Flip side transition */
+.table-scene-root {
+  transition: filter 450ms ease, background-color 450ms ease;
+}
+
+.direction-arrow-group {
+  transition: transform 380ms ease;
+  transform-box: fill-box;
+  transform-origin: center center;
+}
+
+@keyframes cardFlipPulse {
+  0% {
+    transform: scaleX(1);
+  }
+  50% {
+    transform: scaleX(0.08);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.flip-animating {
+  animation: cardFlipPulse 420ms ease-in-out;
+}
+
+/* Desktop hand hover lift */
+.hand-card-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: default;
+  transition: transform 150ms ease, opacity 150ms ease;
+}
+
+.hand-card-btn:focus-visible {
+  outline: 2px solid var(--accent-candle);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+.hand-card-legal {
+  transform: translateY(-10px);
+}
+
+.hand-card-legal:hover {
+  transform: translateY(-18px);
+}
+
+.hand-card-illegal {
+  opacity: 0.56;
+}
+
+/* Mobile hand horizontal scroll */
+.mobile-hand-strip {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 14px 12px 10px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .candle-flame,
+  .candle-glow,
+  .flip-animating,
+  .direction-arrow-group,
+  .table-scene-root,
+  .hand-card-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+}

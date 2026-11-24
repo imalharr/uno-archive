@@ -1688,6 +1688,7 @@ export function viewFor(state: GameState, playerId: string): GameView {
     })),
     drawPileCount: state.drawPile.length,
     topDiscard: getTopDiscard(state),
+    recentDiscards: state.discardPile.slice(-5),
     discardPileCount: state.discardPile.length,
     setAsideCount: state.setAside.length,
     direction: state.direction,

@@ -247,6 +247,7 @@ export interface GameView {
   players: PlayerPublicView[];
   drawPileCount: number;
   topDiscard: Card | null;
+  recentDiscards: Card[];
   discardPileCount: number;
   setAsideCount: number;
   direction: 1 | -1;

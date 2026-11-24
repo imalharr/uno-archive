@@ -293,19 +293,24 @@ describe('UnoServer Socket.IO integration tests', () => {
     expect(unknownRes.ok).toBe(false);
     expect(unknownRes.code).toBe('BAD_PAYLOAD');
 
-    // Race test: two clients send drawCard simultaneously
-    const cRes = await emitAck<{ ok: true; code: string }>(s1, 'createRoom', {
+    // Race test: two simultaneous drawCard actions from the active player — only the first can succeed
+    const cRes = await emitAck<{ ok: true; code: string; playerId: string }>(s1, 'createRoom', {
       playerName: 'P1',
       mode: 'classic',
     });
     await emitAck(s2, 'joinRoom', { code: cRes.code, playerName: 'P2' });
     await emitAck(s1, 'updateSettings', { settings: { turnTimerSeconds: 0 } });
+    const firstGs = new Promise<GameStatePayload>((resolve) => {
+      s1.once('gameState', resolve);
+    });
     await emitAck(s1, 'startGame', {});
+    const gs = await firstGs;
+    const activeSock = gs.view.currentPlayerId === cRes.playerId ? s1 : s2;
+    const intent = gs.view.phase === 'chooseColor' ? { type: 'chooseColor', color: 'red' } : { type: 'drawCard' };
 
-    // Race test: two simultaneous drawCard actions from the same player — only the first can succeed
     const [a1, a2] = await Promise.all([
-      emitAck<{ ok: boolean; code?: string }>(s1, 'action', { type: 'drawCard' }),
-      emitAck<{ ok: boolean; code?: string }>(s1, 'action', { type: 'drawCard' }),
+      emitAck<{ ok: boolean; code?: string }>(activeSock, 'action', intent),
+      emitAck<{ ok: boolean; code?: string }>(activeSock, 'action', intent),
     ]);
     expect(Number(a1.ok) + Number(a2.ok)).toBe(1);
   });
