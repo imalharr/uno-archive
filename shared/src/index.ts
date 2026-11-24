@@ -6,3 +6,4 @@ export * from './decks/nomercy.js';
 export * from './rules.js';
 export * from './scoring.js';
 export * from './engine.js';
+export * from './protocol.js';

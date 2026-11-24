@@ -1,30 +1,22 @@
-import { createServer } from 'node:http';
-import cors from 'cors';
-import express from 'express';
-import { Server } from 'socket.io';
-import { DEFAULT_SETTINGS, MODES } from '@uno-archive/shared';
+import { UnoServer } from './SocketServer.js';
 
-const app = express();
-app.use(cors());
+const server = new UnoServer();
 
-app.get('/health', (_req, res) => {
-  res.json({
-    ok: true,
-    modes: MODES,
-    defaultStartingHand: DEFAULT_SETTINGS.startingHand,
-  });
+async function main() {
+  await server.start();
+}
+
+const shutdown = async (signal: string) => {
+  server.logger.info({ signal }, 'Shutting down UNO Archive server');
+  await server.close();
+  process.exit(0);
+};
+
+process.on('SIGTERM', () => {
+  void shutdown('SIGTERM');
+});
+process.on('SIGINT', () => {
+  void shutdown('SIGINT');
 });
 
-const httpServer = createServer(app);
-const io = new Server(httpServer, {
-  cors: { origin: '*' },
-});
-
-io.on('connection', (socket) => {
-  socket.emit('hello', { message: 'UNO Archive server ready', modes: MODES });
-});
-
-const port = Number(process.env.PORT ?? 3001);
-httpServer.listen(port, () => {
-  console.log(`UNO Archive server listening on http://localhost:${port}`);
-});
+void main();
