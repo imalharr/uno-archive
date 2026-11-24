@@ -122,13 +122,12 @@ function formatCi(wins: number, n: number): string {
 }
 
 // Run CLI when invoked directly
-const isDirectRun =
-  typeof process !== 'undefined' &&
-  process.argv[1] &&
-  process.argv[1].replace(/\\/g, '/').endsWith('/arena.ts');
+const nodeProc = (globalThis as { process?: { argv?: string[] } }).process;
+const entryArg = nodeProc?.argv?.[1];
+const isDirectRun = Boolean(entryArg && entryArg.replace(/\\/g, '/').endsWith('/arena.ts'));
 
 if (isDirectRun) {
-  const gamesPerMode = Number(process.argv[2] ?? 1000) || 1000;
+  const gamesPerMode = Number(nodeProc?.argv?.[2] ?? 1000) || 1000;
   console.log(`UNO Archive Bot Arena (${gamesPerMode} games per mode, 3-seat rotated Easy/Normal/Hard)\n`);
   console.log('| Mode | Easy | Normal | Hard | Avg Turns |');
   console.log('| --- | --- | --- | --- | --- |');
